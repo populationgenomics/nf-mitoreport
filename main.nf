@@ -56,7 +56,6 @@ params {
     bcftools_container: String
     bwa_container: String
     gatk_container: String
-    haplocheck_container: String
     mitoreport_container: String
     peer_container: String
     picard_container: String

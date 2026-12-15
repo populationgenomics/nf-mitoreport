@@ -9,7 +9,7 @@ report (haplocheck had no passing variants to estimate from), there is no estima
 verifyBamID report.
 
 Writes the estimate to --estimate (empty for none), and prints the source: haplocheck+verifybamid, haplocheck or none.
-Runs in the haplocheck image, so it uses the standard library only.
+Runs beside haplocheck, in the HAPLOCHECK task.
 
     parse_contamination.py --haplocheck CPG1.haplocheck.txt --verifybamid CPG1.verify-bamid.selfSM --estimate est.txt
 """

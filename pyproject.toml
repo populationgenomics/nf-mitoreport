@@ -2,14 +2,11 @@
 name = 'nf-mitoreport'
 description = 'Nextflow mitochondrial variant calling and MitoReport pipeline, driven by Metamist cohorts'
 readme = 'README.md'
-# The floor, not the version used: that's .python-version (3.13), for local runs, CI and the Dockerfile.
-# parse_contamination.py runs in the haplocheck image's Python 3.11, and ruff takes its target from this floor, so it
-# never rewrites the scripts into syntax 3.11 can't run
-requires-python = '>=3.11'
+# every script runs on the image's Python, .python-version's (test/test_versions.py)
+requires-python = '>=3.13'
 version = '0.1.0'
 license = { file = 'LICENSE' }
-# bin/ scripts. In the pipeline they run in cpg_container (metamist, cpg_utils, jinja2, requests), apart from
-# parse_contamination.py, which runs in the haplocheck image and uses the standard library only
+# bin/ scripts. In the pipeline they run in cpg_container (this repo's Dockerfile), apart from merge_coverage.R
 dependencies = ['cpg-utils>=5.8.1', 'jinja2', 'metamist>=7.13.0', 'requests']
 
 [dependency-groups]

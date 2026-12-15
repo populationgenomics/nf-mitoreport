@@ -54,9 +54,10 @@ analysis-runner seqera \
 
 ## Image
 
-`cpg_container`, which runs the sample sheet, the MitoMap download and remap, the index page and registration, is
-built from this repository's [Dockerfile](Dockerfile): Python 3.13 (as `.python-version`) with the packages in `uv.lock`, and `bin/` and
-`assets/`. The tool steps use the public tool images, as cpg-flow-mito does.
+`cpg_container` runs the sample sheet, the MitoMap download and remap, haplocheck, the index page and registration.
+It's built from this repository's [Dockerfile](Dockerfile): Python 3.13 (as `.python-version`) with the packages in
+`uv.lock`, a JRE and haplocheckCLI's jar (pinned by commit and checksum), and `bin/` and `assets/`. The other tool
+steps use CPG's tool images, as cpg-flow-mito does.
 
 - A push to `main` builds `australia-southeast1-docker.pkg.dev/cpg-common/images/nf-mitoreport:<version>-<n>`, where
   `<version>` is the Dockerfile's `ENV VERSION` and `<n>` counts up from 1.
