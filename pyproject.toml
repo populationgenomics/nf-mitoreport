@@ -1,0 +1,45 @@
+[project]
+name = 'nf-mitoreport'
+description = 'Nextflow mitochondrial variant calling and MitoReport pipeline, driven by Metamist cohorts'
+readme = 'README.md'
+# The floor, not the version used: that's .python-version (3.13), for local runs, CI and the Dockerfile.
+# parse_contamination.py runs in the haplocheck image's Python 3.11, and ruff takes its target from this floor, so it
+# never rewrites the scripts into syntax 3.11 can't run
+requires-python = '>=3.11'
+version = '0.1.0'
+license = { file = 'LICENSE' }
+# bin/ scripts. In the pipeline they run in cpg_container (metamist, cpg_utils, jinja2, requests), apart from
+# parse_contamination.py, which runs in the haplocheck image and uses the standard library only
+dependencies = ['cpg-utils>=5.8.1', 'jinja2', 'metamist>=7.13.0', 'requests']
+
+[dependency-groups]
+dev = ['pytest', 'ruff']
+
+[tool.uv]
+# not an installable package: Nextflow puts bin/ on PATH
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ['test']
+pythonpath = ['bin']
+
+[tool.ruff]
+line-length = 120
+extend-exclude = ['.venv', 'work', 'results']
+
+[tool.ruff.format]
+indent-style = 'space'
+quote-style = 'single'
+
+[tool.ruff.lint]
+select = ['A', 'B', 'C', 'E', 'F', 'G', 'I', 'N', 'Q', 'S', 'W', 'ARG', 'BLE', 'ERA', 'PIE', 'PL', 'RET', 'RUF', 'SIM', 'UP']
+ignore = ['G004'] # f-strings in log calls
+
+[tool.ruff.lint.per-file-ignores]
+'test/*' = ['S101', 'PLR2004', 'S603', 'S607']
+# ported from cpg-flow-mito: kept close to the source rather than refactored for lint
+'bin/generate_annotation_data.py' = ['PLR2004', 'UP017', 'UP042']
+'test/test_reannotate_microproteins.py' = ['E501']
+
+[tool.ruff.lint.flake8-quotes]
+inline-quotes = 'single'

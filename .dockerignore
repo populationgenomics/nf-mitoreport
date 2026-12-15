@@ -1,0 +1,7 @@
+# only what the Dockerfile copies
+*
+!pyproject.toml
+!uv.lock
+!bin/
+!assets/
+**/__pycache__
