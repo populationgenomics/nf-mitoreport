@@ -1,7 +1,7 @@
 /*
- * Fail the run before any work starts if a per-SG file it would publish already exists. publishDir's
- * overwrite: false would leave such a file in place silently, and registration would then record a file this run
- * didn't write.
+ * Fail the run before any work starts if a per-SG file (or report directory) it would publish already exists.
+ * publishDir's overwrite: false would leave such a file in place silently, and registration would then record a file
+ * this run didn't write.
  * A task, not a function in main.nf, so that -resume skips it: once it has passed, Nextflow caches it, and a resumed
  * run doesn't trip over the files its own earlier attempt published. One that failed isn't cached, so it checks
  * again.
@@ -16,7 +16,8 @@ process PREFLIGHT {
     tuple val(rows), val(datasets)
 
     exec:
-    // one listing per destination folder, not one lookup per file
+    // one listing per destination folder, not one lookup per file. A listing names subfolders too (in GCS, any prefix
+    // with an object under it), so a directory output such as a MitoReport is found by name like a file
     def existing = outputs
         .groupBy { uri -> uri.substring(0, uri.lastIndexOf('/')) }
         .collectMany { dir, uris ->

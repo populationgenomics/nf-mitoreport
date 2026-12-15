@@ -1,8 +1,9 @@
 /*
  * Mitochondrial variant calling and MitoReports for one sequencing type: Metamist cohorts -> sample sheet -> each
  * aligned SG without a MitoReport realigned to chrM, called, filtered and reported, published to and registered in
- * its own dataset. Then, per dataset, once every SG behind its SG hash has a mito VCF: a joint call and an index page,
- * unless already registered. Run records go to the analysis dataset (params.dataset). See docs/DESIGN.md.
+ * its own dataset. Then, per dataset, once every SG behind its SG hash has a mito VCF: a joint call and (if the run
+ * registers) an index page, unless already registered. Run records go to the analysis dataset (params.dataset). See
+ * docs/DESIGN.md.
  */
 
 include { BUILD_SAMPLESHEET } from './modules/local/build_samplesheet'
@@ -121,12 +122,13 @@ def refDict(fasta) {
 }
 
 // every per-SG file this run publishes for an SG to analyse, registered or not, which the pre-flight check makes sure
-// don't exist yet. The MitoReport is a directory, so its index.html stands for it
+// don't exist yet. The MitoReport is published as a whole directory, which publishDir skips if anything is already in
+// it, so the directory itself is checked, not its index.html: a partly published one clashes too
 def sgOutputs(meta) {
     def id = meta.id
     def main = ["${id}.mito.cram", "${id}.mito.cram.crai", "${id}.shifted_mito.cram", "${id}.shifted_mito.cram.crai", "${id}.base_level_coverage.tsv", "${id}.mito.vcf.bgz", "${id}.mito.vcf.bgz.tbi"]
     def analysis = ['coverage_metrics', 'coverage_mean', 'coverage_median', 'theoretical_sensitivity', 'haplocheck'].collect { name -> "${id}.${name}.txt" }
-    (main.collect { name -> "${meta.mainDir}/${name}" } + analysis.collect { name -> "${meta.analysisDir}/${name}" } + [meta.report])
+    (main.collect { name -> "${meta.mainDir}/${name}" } + analysis.collect { name -> "${meta.analysisDir}/${name}" } + ["${meta.webDir}/mitoreport-${id}"])
         .collect { uri -> uri.toString() }
 }
 
@@ -264,6 +266,15 @@ def readSheet(samplesheet, datasets) {
     [rows, plans]
 }
 
+/*
+ * Whether this run makes a dataset's index page: only if it isn't registered yet, and only if the run registers. The
+ * page links reports, which without registration are unregistered files that the next run analyses again, and the
+ * page would itself be an unregistered file at its SG hash's path, which fails the next run's sample sheet.
+ */
+def makesIndexPage(plan) {
+    params.register && plan.make_index_page
+}
+
 // the analysis meta of a dataset's joint call and index page
 def datasetAnalysisMeta(plan) {
     [sg_hash: plan.sg_hash, sequencing_type: params.sequencing_type, 'ar-guid': params.arGuid]
@@ -366,11 +377,15 @@ workflow {
     def done_sgs = rows.done
         .map { meta -> [meta.dataset, [id: meta.id, participant: meta.participant, report: meta.report, vcf: file(meta.mito_vcf)]] }
 
+    if (!params.register) {
+        log.info('--register false: no index pages are made')
+    }
+
     // each dataset with something left to make, once every SG behind its SG hash has arrived. A dataset that lost an
     // SG never completes its group, so it gets no joint call and no index page from this run: either one would take
     // its SG hash's path, where the complete one could then never be written. [plan, SGs in ID order]
     def complete = new_sgs.mix(done_sgs)
-        .combine(plans.filter { plan -> plan.make_joint_call || plan.make_index_page }.map { plan -> [plan.dataset, plan] }, by: 0)
+        .combine(plans.filter { plan -> plan.make_joint_call || makesIndexPage(plan) }.map { plan -> [plan.dataset, plan] }, by: 0)
         .map { ds, sg, plan -> [groupKey(ds, plan.sgs.size()), sg, plan] }
         .groupTuple()
         .map { _ds, sgs, ds_plans -> [ds_plans[0], sgs.toSorted { sg -> sg.id }] }
@@ -380,15 +395,16 @@ workflow {
             .filter { plan, _sgs -> plan.make_joint_call }
             .map { plan, sgs -> [plan, sgs.collect { sg -> sg.vcf }] }
     )
-    def index_page = INDEX_PAGE(
-        complete
-            .filter { plan, _sgs -> plan.make_index_page }
-            .map { plan, sgs -> [plan, sgs.collect { sg -> [sg.id, sg.participant, sg.report] }] },
-        file("${projectDir}/assets/mito_index.html.jinja"),
-        params.sequencing_type,
-    )
 
     if (params.register) {
+        // each SG's report has been published and registered by now (REGISTER_MITOREPORT waits for it)
+        def index_page = INDEX_PAGE(
+            complete
+                .filter { plan, _sgs -> makesIndexPage(plan) }
+                .map { plan, sgs -> [plan, sgs.collect { sg -> [sg.id, sg.participant, sg.report] }] },
+            file("${projectDir}/assets/mito_index.html.jinja"),
+            params.sequencing_type,
+        )
         REGISTER_JOINT_CALL(
             joint_call.map { plan, _vcf, _tbi -> [plan, plan.jointCall, [index: "${plan.jointCall}.tbi".toString()], datasetAnalysisMeta(plan)] },
             'mito_joint_vcf',

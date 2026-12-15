@@ -74,7 +74,8 @@ _Avoid_: dataset VCF (that's nf-combine's nuclear callset), merged VCF
 
 **Index page**:
 An HTML page linking to the MitoReports of the SGs behind one SG hash, for one sequencing type. Recorded as a
-dataset report of type `mitoreport`.
+dataset report of type `mitoreport`. Made only by a run that registers, and, like a joint call, only when every one
+of its SGs has a MitoReport.
 _Avoid_: index (alone), web analysis
 
 **Dataset report**:

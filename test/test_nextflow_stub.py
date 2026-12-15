@@ -207,6 +207,11 @@ def inject(tmp_path: Path, name: str, selectors: dict[str, str]) -> str:
     return str(config)
 
 
+def listed(console: str) -> set[str]:
+    """The paths the pre-flight check listed as already existing, one per indented line."""
+    return {line.strip() for line in console.splitlines() if line.startswith('  ')}
+
+
 def edit_datasets(tmp_path: Path, **flags: dict[str, str]) -> None:
     """Set datasets.tsv's flags for a dataset, e.g. ds={'joint_call_registered': 'true'}."""
     path = tmp_path / 'sheet' / 'datasets.tsv'
@@ -254,12 +259,13 @@ def test_new_sgs_are_analysed_and_published_to_their_own_dataset(run, tmp_path):
                 'js',
                 'js/app.aa325a53.js',
             }
-        # one joint call and one index page, named for the dataset's SG hash
+        # one joint call, named for the dataset's SG hash. No index page: the run doesn't register
         assert {p.name for p in joint_call(out, ds).parent.iterdir()} == {
             f'{HASH[ds]}.vcf.bgz',
             f'{HASH[ds]}.vcf.bgz.tbi',
         }
-        assert [p.name for p in index_page(out, ds).parent.iterdir()] == ['genome_index.html']
+        assert not (out / f'{ds}-web' / 'mitoreport').exists()
+    assert not task_names(tasks, 'INDEX_PAGE')
 
     # the run records go to the analysis dataset only, as the stub handed them over
     assert {p.name for p in run_dir(out).iterdir()} == {'samplesheet.tsv', 'datasets.tsv'}
@@ -271,7 +277,7 @@ def test_new_sgs_are_analysed_and_published_to_their_own_dataset(run, tmp_path):
 
 
 def test_each_dataset_joint_call_and_index_page_cover_its_done_and_new_sgs(run, tmp_path):
-    result, out, tasks = run()
+    result, out, tasks = run('--register', 'true')
     assert result.returncode == 0, result.stdout + result.stderr
     assert task_names(tasks, 'JOINT_CALL') == {PROJECT, OTHER}
     assert task_names(tasks, 'INDEX_PAGE') == {PROJECT, OTHER}
@@ -288,7 +294,9 @@ def test_each_dataset_joint_call_and_index_page_cover_its_done_and_new_sgs(run, 
             }
             for sg_id in sg_ids
         ]
-        # the page links the reports from the dataset's web bucket to where it's served
+        # one index page, named for the dataset's SG hash, linking the reports from the dataset's web bucket to where
+        # it's served
+        assert [p.name for p in index_page(out, ds).parent.iterdir()] == ['genome_index.html']
         page = index_page(out, ds).read_text()
         assert f'--dataset {ds} ' in page
         assert f'--web-prefix {out / f"{ds}-web"} --web-url https://main-web.populationgenomics.org.au/{ds} ' in page
@@ -447,9 +455,16 @@ def test_a_run_with_nothing_to_analyse_only_makes_the_per_dataset_outputs(run, t
     edit_rows(tmp_path, keep=lambda row: row['kind'] == 'done')
     edit_datasets(tmp_path, **{ds: {'sg_hash': sg_hash(sorted(sg_ids))} for ds, sg_ids in DONE_BY_DATASET.items()})
     # MitoMap's annotations aren't needed, so this month's snapshot, which would be downloaded, is never looked for
-    result, out, tasks = run(mitomap=('--mitomap_cache_root', str(tmp_path / 'mitomap')))
+    result, out, tasks = run('--register', 'true', mitomap=('--mitomap_cache_root', str(tmp_path / 'mitomap')))
     assert result.returncode == 0, result.stdout + result.stderr
-    assert {process_of(t) for t in tasks} == {'BUILD_SAMPLESHEET', 'PREFLIGHT', 'JOINT_CALL', 'INDEX_PAGE'}
+    assert {process_of(t) for t in tasks} == {
+        'BUILD_SAMPLESHEET',
+        'PREFLIGHT',
+        'JOINT_CALL',
+        'INDEX_PAGE',
+        'REGISTER_JOINT_CALL',
+        'REGISTER_INDEX_PAGE',
+    }
     assert not (tmp_path / 'mitomap').exists()
     for ds, sg_ids in DONE_BY_DATASET.items():
         (sg_id,) = sg_ids
@@ -511,13 +526,15 @@ def test_existing_outputs_fail_the_run_before_any_analysis(run):
     assert result.returncode != 0
     # log.error goes to stderr, or to stdout when nextflow detects an AI agent (e.g. CLAUDECODE is set)
     console = result.stdout + result.stderr
-    # 3 SGs x 13 outputs (7 main, 5 analysis and the report), less the deleted CRAM. Unregistered files clash too
+    # 3 SGs x 13 outputs (7 main, 5 analysis and the report directory), less the deleted CRAM. Unregistered files
+    # clash too
     assert '38 output(s) already exist' in console
     assert f'{main_dir(out, OTHER)}/CPG4.mito.cram.crai' in console
     assert f'{main_dir(out, PROJECT)}/CPG1.shifted_mito.cram' in console
     assert f'{main_dir(out, PROJECT)}/CPG1.base_level_coverage.tsv' in console
     assert f'{analysis_dir(out, PROJECT)}/CPG1.haplocheck.txt' in console
-    assert f'{web_dir(out, PROJECT)}/mitoreport-CPG1/index.html' in console
+    # the report directory as a whole, not its index.html
+    assert f'{web_dir(out, PROJECT)}/mitoreport-CPG1' in listed(console)
     # a done SG's files are its own, not a clash
     assert 'CPG3' not in console
     assert 'CPG9' not in console
@@ -525,13 +542,15 @@ def test_existing_outputs_fail_the_run_before_any_analysis(run):
 
 
 def test_resume_checks_again_after_a_failed_pre_flight_check(run, tmp_path):
-    # a failed check isn't cached, so a resumed run still stops on a file it didn't write
-    clash = Path(touch(web_dir(tmp_path / 'results', PROJECT) / 'mitoreport-CPG2' / 'index.html'))
+    # a failed check isn't cached, so a resumed run still stops on a file it didn't write. A partly published report,
+    # without its index.html, clashes too: publishDir would skip the whole directory
+    touch(web_dir(tmp_path / 'results', PROJECT) / 'mitoreport-CPG2' / 'js' / 'app.aa325a53.js')
+    clash = web_dir(tmp_path / 'results', PROJECT) / 'mitoreport-CPG2'
     for args in [(), ('-resume',)]:
         result, _out, tasks = run(*args)
         assert result.returncode != 0
         assert '1 output(s) already exist' in result.stdout + result.stderr
-        assert str(clash) in result.stdout + result.stderr
+        assert str(clash) in listed(result.stdout + result.stderr)
         assert not completed(tasks)
 
 
@@ -590,7 +609,7 @@ def test_test_access_level_registers_in_test_projects(run, tmp_path):
 
 
 def test_web_url_root_sets_the_index_page_links(run):
-    result, out, _tasks = run('--web_url_root', 'https://example.org/web/')
+    result, out, _tasks = run('--register', 'true', '--web_url_root', 'https://example.org/web/')
     assert result.returncode == 0, result.stdout + result.stderr
     assert '--web-url https://example.org/web/other ' in index_page(out, OTHER).read_text()
 

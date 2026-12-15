@@ -45,7 +45,8 @@ analysis and web buckets of every dataset involved.
 | `sequencing_type`     | `genome` or `exome`                                                                                                                                             |
 | `accessLevel`         | `full` / `standard` (equivalent), or `test`. Selects `<dataset>` or `<dataset>-test` in Metamist, and the `-main` or `-test` buckets                             |
 | `arGuid`              | analysis-runner GUID, used in resource labels, the run-records directory and every registered analysis. Mandatory                                               |
-| `register`            | default `true`. If `false`, outputs are written but not registered                                                                                              |
+| `register`            | default `true`. If `false`, outputs are written but not registered, and no index pages are made (§6)                                                            |
+| `register_wait_minutes` | default 30. How long registration waits for `publishDir` to finish copying a file before it fails (§7)                                                        |
 | `output_root`         | tests only: replaces every bucket root                                                                                                                          |
 | `mitomap_annotations` | optional. A MitoMap annotations file to use as is, bypassing this month's download and remap. It is assumed to be remapped already                              |
 | `mitomap_cache_root`  | where monthly MitoMap snapshots are kept. Defaults to `gs://cpg-common-main/mitoreport_ref`                                                                     |
@@ -75,7 +76,7 @@ analysis and web buckets of every dataset involved.
                   └──────────────┬──────────────────────┴────────────┘
                                  ▼ grouped by dataset, once every SG behind its SG hash has arrived
              ┌───────────────────┴────────────────────┐
-             ▼ unless registered                       ▼ unless registered
+             ▼ unless registered                       ▼ unless registered, and only if the run registers
      JOINT_CALL ─▶ REGISTER_JOINT_CALL         INDEX_PAGE ─▶ REGISTER_INDEX_PAGE
 ```
 
@@ -119,7 +120,9 @@ skips an existing target silently. So, as in nf-align:
 - **Run records:** the run fails if `<analysis dataset bucket>/mito_samplesheets/<arGuid>/samplesheet.tsv` already
   exists (skipped on `-resume`).
 - **Per-SG outputs:** every file a `kind = analyse` row would publish is checked, one directory listing per
-  destination. If any exist, the run fails and lists them all. The step is a native process, so it is cached on
+  destination. The MitoReport is published as a whole directory, which `publishDir` skips if anything is already in
+  it, so the check looks for the `mitoreport-<sg>` directory itself, not its `index.html`: a partly published report
+  clashes too. If any exist, the run fails and lists them all. The step is a native process, so it is cached on
   `-resume` and writes a `preflight.passed` marker.
 - **Per-dataset outputs** are covered by the sample sheet's checks: an existing, registered one is done, and an
   existing, unregistered one fails the run.
@@ -153,8 +156,9 @@ This is the same as cpg-flow-mito's `RealignMito`, `GenotypeMito` and `MitoRepor
 3. **Contamination:** split multiallelics, keeping PASS sites, then haplocheck, then parse.
    - The estimate is the higher of haplocheck's and verifyBamID's FREEMIX, or haplocheck's alone when the row has no
      `verifybamid`.
-   - **Fallback:** if haplocheck can't make an estimate (there are no passing variants for it to work from), the SG
-     is filtered without one.
+   - **Fallback:** if haplocheck can't make an estimate (round 1 left no PASS calls for it to work from), it isn't
+     run, and the SG is filtered without one. A haplocheck failure when there are PASS calls is a failure like any
+     other, and drops the SG (§8).
    - Which source was used is recorded as `contamination` in the analysis meta: `haplocheck+verifybamid`,
      `haplocheck` or `none`.
 4. **Genotype, continued:**
@@ -190,18 +194,21 @@ bucket.
 
 ### 6. Per-dataset outputs
 
-Each dataset's done and newly analysed SGs are gathered with `groupTuple(size: n)`, where `n` is the dataset's SG
-count from the sheet. A dataset that lost an SG never completes its group, so it gets **no joint call and no index
-page** from this run. Writing either one without that SG would take its SG hash's path, and the complete version
+Each dataset's done and newly analysed SGs are gathered with `groupKey(dataset, n)` and `groupTuple()`, where `n` is
+the dataset's SG count from the sheet. A dataset that lost an SG never completes its group, and `groupTuple` discards
+an incomplete group when its input ends, so the dataset gets **no joint call and no index page** from this run. Writing either one without that SG would take its SG hash's path, and the complete version
 could then never be written there.
 
 - **Joint call** (if `datasets.tsv` says none is registered):
   - each mito VCF is stripped of genotypes with more than two alleles (cpg-flow-mito's awk pre-filter);
   - then `bcftools merge -0 -W=tbi`, with `--force-single` for a one-SG dataset.
-- **Index page** (if none is registered): `bin/build_index.py` renders cpg-flow-mito's Jinja template with each SG's
+- **Index page** (if none is registered, and only if the run registers): `bin/build_index.py` renders cpg-flow-mito's Jinja template with each SG's
   participant and report URL. The URL is the report's web-bucket path, with `gs://cpg-<ds>-main-web` replaced by
   `<web_url_root>/<ds>`. Done SGs' report paths come from the sheet. New SGs' report paths come from the run.
-  There's no Metamist query.
+  There's no Metamist query. A run with `register = false` makes no index page: the page would link reports that
+  aren't registered, which the next run analyses again, and it would be an unregistered file at its SG hash's path,
+  which fails the next run's sample sheet. In a registering run, a new SG reaches the page only after
+  `REGISTER_MITOREPORT`, which has waited for its report to be published, so the page can read each report's date.
 
 ### 7. Registration (`REGISTER_*`)
 
@@ -291,7 +298,8 @@ These were not settled in design. The current plan for each:
 
 - **Python** (`bin/`): `build_samplesheet.py`, `build_index.py`, `parse_contamination.py`, and
   `generate_annotation_data.py` and `reannotate_microproteins.py` ported from cpg-flow-mito, plus the one-off
-  `create_mitoreport_analyses.py` (Not done yet, step 3). Unit tests in `test/` (50 passing, including
+  `create_mitoreport_analyses.py`, which is written and unit-tested but hasn't been run against Metamist (Not done
+  yet, step 3). Unit tests in `test/` (50 passing, including
   `test_versions.py`), with the reannotation tests ported. `ruff check` and `ruff format` are
   clean. `pyproject.toml` and `uv.lock` are in place. Python is 3.13 everywhere: `.python-version` (local runs and
   CI), the image, and the `requires-python` floor.
@@ -302,8 +310,9 @@ These were not settled in design. The current plan for each:
   and index pages over done and new SGs, the contamination fallback (via `ext.stub_no_estimate`), per-CRAM references
   and verifyBamID, held-back per-dataset outputs (a failed step, a failed registration, a failed joint call), `-resume`
   finishing a failed SG and then its dataset, registered per-dataset outputs not being remade, a run with nothing to
-  analyse, every MitoMap source (and a failed download), the pre-flight and run-records checks, exomes, the test access
-  level, `web_url_root`, resource labels, params from config files, invalid params and bad sample sheets.
+  analyse, every MitoMap source (and a failed download), the pre-flight check (including a partly published report)
+  and the run-records check, no index page without registration, exomes, the test access level, `web_url_root`,
+  resource labels, params from config files, invalid params and bad sample sheets.
 - **CI** (`.github/workflows`): ruff, pytest with Nextflow 26.10.3, `nextflow lint`, and an image build with
   `test/check_image.sh`. `README.md` is in place.
 - **Image** (`Dockerfile`, `.dockerignore`): `cpg_container`, pushed to `images` on merge to `main` and to
@@ -372,8 +381,8 @@ built and run, locally; the tool images haven't been run. Before the first real 
 - **cpg-flow-mito's inline R** has moved to `bin/merge_coverage.R`, because a heredoc can't survive the indentation
   of Nextflow scripts. `reannotate_microproteins.py` takes the `microprotein_parents` mapping as `--mapping` JSON
   instead of reading cpg config.
-- **SG grouping:** each dataset's SGs are grouped with `groupKey(dataset, n)` and `groupTuple()`. A new SG arrives
-  after `REGISTER_MITOREPORT`, or after `MITOREPORT` if the run doesn't register.
+- **SG grouping** (§6): a new SG arrives after `REGISTER_MITOREPORT`, or after `MITOREPORT` if the run doesn't
+  register (when only the joint call is made).
 - **The `INDEX_PAGE` stub** writes the `build_index.py` command it would run into the page, so the stub tests can
   check the web URL and prefix.
 

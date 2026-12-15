@@ -10,8 +10,8 @@ the Broad's `MitochondriaPipeline.wdl`, with the same images, command lines and 
 
 Each SG's outputs go to its own dataset's buckets (`mito/<SG>.*`, or `exome/mito/<SG>.*`), and its report is
 registered as a `mitoreport` analysis with the mito VCF and mito CRAM as secondary files. Once every SG of a dataset
-has a mito VCF, the dataset gets a joint call (`mito_joint_vcf`) and an index page linking the reports
-(`dataset_report`), both named for the dataset's SG hash. An SG that fails is dropped, and its dataset's joint call
+has a mito VCF, the dataset gets a joint call (`mito_joint_vcf`) and, if the run registers, an index page linking the
+reports (`dataset_report`), both named for the dataset's SG hash. An SG that fails is dropped, and its dataset's joint call
 and index page are held back. The run records go to the analysis dataset (`--dataset`). It runs on Google Batch.
 
 ```bash
