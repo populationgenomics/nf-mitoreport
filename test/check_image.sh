@@ -6,7 +6,7 @@
 set -euo pipefail
 
 image=${1:?usage: $0 <image>}
-for script in build_samplesheet.py build_index.py generate_annotation_data.py reannotate_microproteins.py; do
+for script in build_samplesheet.py build_index.py create_mitoreport_analyses.py generate_annotation_data.py reannotate_microproteins.py; do
     docker run --rm "${image}" "${script}" --help > /dev/null
 done
 docker run --rm "${image}" python3 -c 'import cpg_utils.existence_checks, cpg_utils.metamist_registration'
