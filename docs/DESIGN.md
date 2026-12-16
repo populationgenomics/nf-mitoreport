@@ -261,8 +261,6 @@ As in the sibling repos:
 - `test/test_versions.py` checks that `pyproject.toml`, the Dockerfile's `ENV VERSION` and the default
   `cpg_container` tag carry the same version, that the image's Python is `.python-version`'s, and how
   `get_version.py` picks the next tag.
-- `test/test_create_mitoreport_analyses.py` validates its query against the bundled schema, and runs registration
-  against Metamist-shaped dicts, with `query`, `exists` and `create_new` monkeypatched.
 - `test/check_image.sh <image>` checks a built `cpg_container`: each of its scripts' `--help` (which imports all the
   script needs), the `cpg_utils` modules registration uses, and `ps`. It also runs haplocheck as `HAPLOCHECK` does,
   on a small VCF mixing haplogroups H and U5, and checks that `parse_contamination.py` reads a 0.1 estimate from it.
@@ -297,10 +295,8 @@ These were not settled in design. The current plan for each:
 ### Done
 
 - **Python** (`bin/`): `build_samplesheet.py`, `build_index.py`, `parse_contamination.py`, and
-  `generate_annotation_data.py` and `reannotate_microproteins.py` ported from cpg-flow-mito, plus the one-off
-  `create_mitoreport_analyses.py`, which is written and unit-tested but hasn't been run against Metamist (Not done
-  yet, step 3). Unit tests in `test/` (50 passing, including
-  `test_versions.py`), with the reannotation tests ported. `ruff check` and `ruff format` are
+  `generate_annotation_data.py` and `reannotate_microproteins.py` ported from cpg-flow-mito. Unit tests in `test/` (50 
+  passing, including `test_versions.py`), with the reannotation tests ported. `ruff check` and `ruff format` are
   clean. `pyproject.toml` and `uv.lock` are in place. Python is 3.13 everywhere: `.python-version` (local runs and
   CI), the image, and the `requires-python` floor.
 - **Nextflow:** `main.nf`, `nextflow.config`, `conf/base.config`, the `MITOMAP` and `MITO` subworkflows, and a module
@@ -332,12 +328,10 @@ built and run, locally; the tool images haven't been run. Before the first real 
    `DEV_IMG_DEPLOYER_POOL`/`_SA`), as cpg-flow-mito has.
 2. Create the `mitoreport`, `mito_joint_vcf` and `dataset_report` analysis types in Metamist.
 3. Register cpg-flow-mito's existing results as `mitoreport` analyses, with `mito_vcf` and `mito_cram` (Accepted
-   gaps), with `bin/create_mitoreport_analyses.py` (modelled on cpg-flow-align-genotype's
-   `create_cram_qc_analyses.py`). It registers an SG only if all three files exist at this pipeline's paths, and
+   gaps), with `create_mitoreport_analyses.py` (modelled on cpg-flow-align-genotype's `create_cram_qc_analyses.py`). It 
+   registers an SG only if all three files exist at this pipeline's paths, and
    reports any SG with only some of them. Its analyses' meta has `contamination = unknown`, as cpg-flow-mito didn't
-   record it. It's in the `cpg_container` image (`check_image.sh` runs its `--help`), so it can be run from
-   analysis-runner with that image: first with `--dry-run <json>`, to review, then without. Unit tests are in
-   `test/test_create_mitoreport_analyses.py`; it hasn't been run against Metamist yet.
+   record it.
 4. Run at the test access level on a small cohort, and check:
    - that Google Batch reads the CRAM and the VEP cache over gcsfuse, how fast, and that `SUBSET_CHRM` fetches only
      the chrM slice (see "Over a mount" below);

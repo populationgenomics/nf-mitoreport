@@ -38,7 +38,7 @@ that includes it. There is no force option ([ADR 0001](docs/adr/0001-sg-hash-ide
 - The `cpg_container` image (`images/nf-mitoreport:<version>-<n>`) must have been built: see [Image](#image).
 - Results from `cpg-flow-mito` must be registered as `mitoreport` analyses (with `mito_vcf` and `mito_cram`), or
   their SGs are analysed again and fail the pre-flight check on their existing files.
-  `bin/create_mitoreport_analyses.py` does this: run it with `--dry-run <json>` first, then without.
+  `create_mitoreport_analyses.py` does this, find it in the cpg-flow-mito repository.
 
 ## To run from Analysis-Runner
 
