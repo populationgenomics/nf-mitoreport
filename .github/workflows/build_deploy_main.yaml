@@ -1,0 +1,83 @@
+name: Build and deploy image to main
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  PROJECT: 'cpg-common'
+  DOCKER_PREFIX: 'australia-southeast1-docker.pkg.dev'
+
+jobs:
+  get_next_version:
+    runs-on: ubuntu-latest
+    environment: production
+    outputs:
+      next_version: ${{ steps.get_next_version.outputs.next_version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - id: 'google-cloud-auth'
+        name: 'Authenticate to Google Cloud'
+        uses: 'google-github-actions/auth@v2'
+        with:
+          workload_identity_provider: ${{ secrets.PROD_IMG_DEPLOYER_POOL }}
+          service_account: ${{ secrets.PROD_IMG_DEPLOYER_SA }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ env.PROJECT }}
+
+      - id: get_next_version
+        run: |
+          next_version=$(python .github/workflows/get_version.py)
+          echo "next_version=$next_version" >> "$GITHUB_OUTPUT"
+
+  build_deploy_main:
+    runs-on: ubuntu-latest
+    environment: production
+    needs:
+      - get_next_version
+    if: ${{ needs.get_next_version.outputs.next_version != '' }}
+    env:
+      DOCKER_BUILDKIT: 1
+      BUILDKIT_PROGRESS: plain
+      CLOUDSDK_CORE_DISABLE_PROMPTS: 1
+      IMAGE: australia-southeast1-docker.pkg.dev/cpg-common/images/nf-mitoreport:${{ needs.get_next_version.outputs.next_version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - id: 'google-cloud-auth'
+        name: 'Authenticate to Google Cloud'
+        uses: 'google-github-actions/auth@v2'
+        with:
+          workload_identity_provider: ${{ secrets.PROD_IMG_DEPLOYER_POOL }}
+          service_account: ${{ secrets.PROD_IMG_DEPLOYER_SA }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - run: gcloud auth configure-docker ${{ env.DOCKER_PREFIX }}
+
+      - name: 'build image'
+        run: docker build . -f Dockerfile --tag "$IMAGE"
+
+      - name: 'check image'
+        run: test/check_image.sh "$IMAGE"
+
+      - name: 'push image'
+        run: |
+          docker push "$IMAGE"
+          echo ":package: Pushed $IMAGE" >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,86 @@
+name: Build development image
+# every push to a branch other than main builds an image into images-dev, so a branch can be run for real with
+# --cpg_container australia-southeast1-docker.pkg.dev/cpg-common/images-dev/nf-mitoreport:<tag>
+on:
+  push:
+    branches-ignore:
+      - main
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  PROJECT: 'cpg-common'
+  DOCKER_PREFIX: 'australia-southeast1-docker.pkg.dev'
+
+jobs:
+  get_next_version:
+    runs-on: ubuntu-latest
+    environment: development
+    outputs:
+      next_version: ${{ steps.get_next_version.outputs.next_version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - id: 'google-cloud-auth'
+        name: 'Authenticate to Google Cloud'
+        uses: 'google-github-actions/auth@v2'
+        with:
+          workload_identity_provider: ${{ secrets.DEV_IMG_DEPLOYER_POOL }}
+          service_account: ${{ secrets.DEV_IMG_DEPLOYER_SA }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ env.PROJECT }}
+
+      # the tag main would push next, so each push to a branch replaces the branch's previous dev image
+      - name: 'Get current version'
+        id: get_next_version
+        run: |
+          next_version=$(python .github/workflows/get_version.py)
+          echo "next_version=$next_version" >> "$GITHUB_OUTPUT"
+
+  deploy_image_dev:
+    runs-on: ubuntu-latest
+    environment: development
+    needs:
+      - get_next_version
+    if: ${{ needs.get_next_version.outputs.next_version != '' }}
+    env:
+      DOCKER_BUILDKIT: 1
+      BUILDKIT_PROGRESS: plain
+      CLOUDSDK_CORE_DISABLE_PROMPTS: 1
+      IMAGE: australia-southeast1-docker.pkg.dev/cpg-common/images-dev/nf-mitoreport:${{ needs.get_next_version.outputs.next_version }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - id: 'google-cloud-auth'
+        name: 'Authenticate to Google Cloud'
+        uses: 'google-github-actions/auth@v2'
+        with:
+          workload_identity_provider: ${{ secrets.DEV_IMG_DEPLOYER_POOL }}
+          service_account: ${{ secrets.DEV_IMG_DEPLOYER_SA }}
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - run: gcloud auth configure-docker ${{ env.DOCKER_PREFIX }}
+
+      - name: 'build image'
+        run: docker build . -f Dockerfile --tag "$IMAGE"
+
+      - name: 'check image'
+        run: test/check_image.sh "$IMAGE"
+
+      - name: 'push image'
+        run: |
+          docker push "$IMAGE"
+          echo ":package: Pushed $IMAGE" >> "$GITHUB_STEP_SUMMARY"
