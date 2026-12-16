@@ -5,7 +5,6 @@ on:
   push:
     branches-ignore:
       - main
-  workflow_dispatch:
 
 permissions:
   id-token: write
@@ -20,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: development
     outputs:
-      matrix: ${{ steps.get_next_version.outputs.next_version }}
+      next_version: ${{ steps.get_next_version.outputs.next_version }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -42,7 +41,8 @@ jobs:
           project_id: ${{ env.PROJECT }}
 
       # the tag main would push next, so each push to a branch replaces the branch's previous dev image
-      - id: get_next_version
+      - name: 'Get current version'
+        id: get_next_version
         run: |
           next_version=$(python .github/workflows/get_version.py)
           echo "next_version=$next_version" >> "$GITHUB_OUTPUT"
@@ -52,14 +52,12 @@ jobs:
     environment: development
     needs:
       - get_next_version
-    if: ${{ needs.get_next_version.outputs.matrix != '{"include":[]}' && needs.get_next_version.outputs.matrix != '' }}
-    strategy:
-      matrix: ${{ fromJson(needs.get_next_version.outputs.matrix) }}
+    if: ${{ needs.get_next_version.outputs.next_version != '' }}
     env:
       DOCKER_BUILDKIT: 1
       BUILDKIT_PROGRESS: plain
       CLOUDSDK_CORE_DISABLE_PROMPTS: 1
-      IMAGE: australia-southeast1-docker.pkg.dev/cpg-common/images-dev/${{ matrix.name }}:${{ matrix.tag }}
+      IMAGE: australia-southeast1-docker.pkg.dev/cpg-common/images-dev/nf-mitoreport:${{ needs.get_next_version.outputs.next_version }}
     steps:
       - uses: actions/checkout@v5
         with:
